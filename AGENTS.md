@@ -115,6 +115,7 @@ npm run build
   - `.husky/pre-commit`: runs `npm run typecheck` and `npm run check:boundaries`
   - `.husky/commit-msg`: runs `commitlint`
   - `.husky/pre-push`: runs full `npm run verify`
+- GitHub CLI (`gh`): use `gh pr create`, `gh pr checks --watch`, and `gh issue list` / `gh issue view` for PRs, CI status, and issue triage (see `docs/sdlc/PLAYBOOK.md`).
 
 ## Definition of Done
 

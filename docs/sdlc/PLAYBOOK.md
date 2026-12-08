@@ -64,11 +64,18 @@ When AI coding agents make writing code fast, quality and speed come from three 
 
 ### Stage 5 — Review & Ship
 - Review the diff against `docs/sdlc/templates/REVIEW.md` and `.github/PULL_REQUEST_TEMPLATE.md`.
+- Push the feature branch and open a PR with GitHub CLI (`gh`):
+  ```bash
+  git push -u origin <branch-name>
+  gh pr create --fill
+  gh pr checks --watch
+  ```
 - Focus human review on **judgment, UX quality, and safety boundaries**—let CI, ESLint, TypeScript, and boundary checks verify mechanical hygiene.
 - Follow Conventional Commits (enforced by `commitlint`).
 
 ### Stage 6 — Maintain & Loop Back
-- Real user pain points, production crashes, and harness eval failures feed directly back into a new `intent.md` (or a Fast Path bug fix with a regression test).
+- Inspect incoming issues (`gh issue list`, `gh issue view <num>`) and release/CI runs (`gh run list`).
+- Real user pain points, production crashes, and harness eval failures feed directly back into a new `intent.md` (or a Fast Path bug fix with a regression test linked via `Closes #<num>`).
 
 ---
 
