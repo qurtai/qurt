@@ -1,15 +1,19 @@
 import { create } from "zustand";
+import type { HarnessMode, SoftLimitConfig } from "@/shared/engine/types";
+import type { ProviderId } from "@/shared/auth/types";
 
 export interface AppSettings {
   theme?: "light" | "dark";
   hasSeenOnboarding?: boolean;
   activeModel?: string;
-  activeSearchProvider?: string;
+  activeProviderId?: ProviderId | "";
+  activeEndpointId?: string;
   browserAllowedHosts?: string[];
   enabledModels?: Record<string, string[]>;
   terminalShell?: string;
   instructions?: string;
-  hideDuckDuckGoBrowserSearchHint?: boolean;
+  harnessMode?: "auto" | HarnessMode;
+  softLimit?: SoftLimitConfig;
 }
 
 interface AppState {

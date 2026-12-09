@@ -3,6 +3,9 @@ import Layout from "@/components/Layout";
 import Chat from "@/components/Chat";
 import PromptInput from "@/components/PromptInput";
 import { ChatMessages } from "./components/ChatMessages";
+import { UsageMeterBadge } from "./components/UsageMeterBadge";
+import { SoftCheckpointBanner } from "./components/SoftCheckpointBanner";
+import { EngineApprovalCard } from "./components/EngineApprovalCard";
 import type { QurtUIMessage } from "@/types/ui-message";
 import { useChatRouteState } from "./hooks/useChatRouteState";
 import { useChatSession } from "./hooks/useChatSession";
@@ -10,7 +13,6 @@ import { useQurtChat } from "@/hooks/useQurtChat";
 import { useChatMetrics } from "./hooks/useChatMetrics";
 import { useCheckpointRestoreFlow } from "./hooks/useCheckpointRestoreFlow";
 import { useBrowserChatBinding } from "./hooks/useBrowserChatBinding";
-import { useAutoToolApproval } from "./hooks/useAutoToolApproval";
 import { useActiveChatStore } from "@/stores/useActiveChatStore";
 import { toDownloadableMessages } from "./utils/downloadableMessages";
 
@@ -18,10 +20,16 @@ const ChatPage = () => {
   const [hideRightSidebar, setHideRightSidebar] = useState(false);
   const sentInitialPromptRef = useRef(false);
 
-  const { chatId, activeListId, initialPrompt, initialAttachments } = useChatRouteState();
+  const { chatId, activeListId, initialPrompt, initialAttachments } =
+    useChatRouteState();
   useChatSession({ chatId, activeListId });
 
-  const { activeChat: storedChat, isLoadingChat, selectWorkspaceFolder, saveMessages } = useActiveChatStore();
+  const {
+    activeChat: storedChat,
+    isLoadingChat,
+    selectWorkspaceFolder,
+    saveMessages,
+  } = useActiveChatStore();
   // Guard against stale activeChat while a new chatId is loading
   const activeChat = storedChat?.id === chatId ? storedChat : null;
 
@@ -42,9 +50,13 @@ const ChatPage = () => {
     isLoading,
     error,
     model,
-    setMessages,
     stop,
     wasStoppedByUser,
+    meter,
+    pendingApproval,
+    pendingCheckpoint,
+    resolveApproval,
+    resolveCheckpoint,
   } = useQurtChat({
     chatId,
     initialMessages,
@@ -52,12 +64,14 @@ const ChatPage = () => {
     workspaceRoot: activeChat?.terminalWorkspacePath,
   });
 
-  useAutoToolApproval({ messages });
+  const { showRestoreConfirmation, canRestore } = useCheckpointRestoreFlow({
+    messages,
+  });
 
-  const { showRestoreConfirmation, canRestore } =
-    useCheckpointRestoreFlow({ messages });
-
-  const { tokenUsage, maxTokens, resolvedModelId } = useChatMetrics({ model, messages });
+  const { tokenUsage, maxTokens, resolvedModelId } = useChatMetrics({
+    model,
+    messages,
+  });
 
   const downloadableMessages = useMemo(
     () => toDownloadableMessages(messages),
@@ -73,16 +87,8 @@ const ChatPage = () => {
     sentInitialPromptRef.current = false;
   }, [chatId]);
 
-  useEffect(() => {
-    return () => {
-      stop();
-    };
-  }, [chatId, stop]);
-
-  useEffect(() => {
-    if (isLoadingChat || !activeChat) return;
-    setMessages(initialMessages);
-  }, [activeChat, initialMessages, isLoadingChat, setMessages]);
+  // Note: switching chats intentionally does NOT stop active runs;
+  // EngineManager keeps running in the main process and hydrates on return.
 
   useEffect(() => {
     if (
@@ -128,6 +134,7 @@ const ChatPage = () => {
         tokenUsage={tokenUsage}
         maxTokens={maxTokens}
         modelId={resolvedModelId}
+        headerExtra={<UsageMeterBadge meter={meter} isRunning={isLoading} />}
       >
         <ChatMessages
           messages={messages}
@@ -139,6 +146,20 @@ const ChatPage = () => {
           wasStoppedByUser={wasStoppedByUser}
         />
       </Chat>
+      {pendingApproval && (
+        <EngineApprovalCard
+          approval={pendingApproval}
+          onAllow={() => resolveApproval(true)}
+          onReject={() => resolveApproval(false)}
+        />
+      )}
+      {pendingCheckpoint && (
+        <SoftCheckpointBanner
+          checkpoint={pendingCheckpoint}
+          onContinue={() => resolveCheckpoint("continue")}
+          onStop={() => resolveCheckpoint("stop")}
+        />
+      )}
       <PromptInput
         value={input}
         onChange={handleInputChange}
@@ -148,7 +169,7 @@ const ChatPage = () => {
         onRemoveAttachment={removePendingAttachment}
         terminalWorkspacePath={activeChat.terminalWorkspacePath}
         onSelectWorkspaceFolder={window.qurt ? selectWorkspaceFolder : undefined}
-        placeholder="Ask anything"
+        placeholder={isLoading ? "Steer Qurt..." : "Ask anything"}
         isLoading={isLoading}
         onStop={stop}
       />

@@ -22,7 +22,8 @@ async function getSettings(): Promise<Record<string, unknown>> {
   if (typeof window === "undefined" || !window.qurt?.getSettings) {
     return {};
   }
-  return (await window.qurt.getSettings()) ?? {};
+  const raw = await window.qurt.getSettings();
+  return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
 }
 
 async function saveSettings(settings: Record<string, unknown>): Promise<void> {

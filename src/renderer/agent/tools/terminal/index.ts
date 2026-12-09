@@ -1,30 +1,29 @@
 import { TerminalIcon } from "lucide-react";
 import type { ToolDefinition } from "../types";
-import { getTerminalToolSet } from "./action";
-import { TerminalToolDisplay, getConfirmationPreview } from "./display";
+import { TerminalToolDisplay } from "./display";
 
 function getStepLabel(input: unknown): string {
   if (input != null && typeof input === "object") {
-    const o = input as { description?: string; command?: string[] };
-    const desc =
-      typeof o.description === "string" ? o.description.trim() : "";
-    if (desc) return desc;
-    const cmd = o.command;
-    if (Array.isArray(cmd) && cmd.length > 0) {
-      return cmd.slice(0, 2).join(" ");
+    const o = input as { description?: string; command?: string | string[] };
+    if (typeof o.description === "string" && o.description.trim()) {
+      return o.description.trim();
+    }
+    if (typeof o.command === "string" && o.command.trim()) {
+      const cmd = o.command.trim();
+      return cmd.length > 64 ? `${cmd.slice(0, 61)}...` : cmd;
+    }
+    if (Array.isArray(o.command) && o.command.length > 0) {
+      return o.command.slice(0, 3).join(" ");
     }
   }
-  return "Run terminal command";
+  return "Run workspace command";
 }
 
 export const terminalTool: ToolDefinition = {
-  id: "terminal",
-  description:
-    "Run a single shell command in the workspace. Restricted to workspace directory; dangerous commands are blocked; network is default-deny.",
-  displayToolIds: ["run_terminal"],
-  getToolSet: getTerminalToolSet,
+  id: "exec",
+  description: "Run a workspace-scoped shell command or script.",
+  displayToolIds: ["exec"],
   stepIcon: TerminalIcon,
-  getStepLabel: (input) => getStepLabel(input),
-  getConfirmationPreview,
+  getStepLabel,
   Display: TerminalToolDisplay,
 };

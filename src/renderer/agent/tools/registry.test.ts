@@ -1,102 +1,36 @@
 import { describe, it, expect } from "vitest";
 import {
-  getGeneralToolSet,
   getToolDefinitions,
   getToolDefinition,
   getToolDisplay,
 } from "./registry";
 
-describe("tools registry", () => {
-  describe("getToolDefinitions", () => {
-    it("returns array of tool definitions", () => {
-      const defs = getToolDefinitions();
-      expect(Array.isArray(defs)).toBe(true);
-      expect(defs.length).toBeGreaterThan(0);
-    });
-
-    it("each definition has id, displayToolIds, Display", () => {
-      const defs = getToolDefinitions();
-      for (const def of defs) {
-        expect(def).toHaveProperty("id");
-        expect(def).toHaveProperty("displayToolIds");
-        expect(Array.isArray(def.displayToolIds)).toBe(true);
-        expect(def.Display).toBeDefined();
-      }
-    });
-
-    it("web-search has getToolSet", () => {
-      const defs = getToolDefinitions();
-      const webSearch = defs.find((d) => d.id === "web-search");
-      expect(webSearch).toBeDefined();
-      expect(webSearch?.getToolSet).toBeDefined();
-    });
-
-    it("fetch has getToolSet", () => {
-      const defs = getToolDefinitions();
-      const fetch = defs.find((d) => d.id === "fetch");
-      expect(fetch).toBeDefined();
-      expect(fetch?.getToolSet).toBeDefined();
-    });
+describe("v2 display-only tools registry", () => {
+  it("returns display definitions for main-process engine tools", () => {
+    const defs = getToolDefinitions();
+    expect(defs.length).toBeGreaterThan(0);
+    for (const def of defs) {
+      expect(def.id).toBeTruthy();
+      expect(Array.isArray(def.displayToolIds)).toBe(true);
+      expect(typeof def.Display).toBe("function");
+    }
   });
 
-  describe("getToolDefinition", () => {
-    it("returns definition for known tool name", () => {
-      const def = getToolDefinition("web_search");
-      expect(def).toBeDefined();
-      expect(def?.id).toBe("web-search");
-    });
-
-    it("returns definition for google_search", () => {
-      const def = getToolDefinition("google_search");
-      expect(def).toBeDefined();
-      expect(def?.id).toBe("web-search");
-    });
-
-    it("returns definition for run_terminal", () => {
-      const def = getToolDefinition("run_terminal");
-      expect(def).toBeDefined();
-      expect(def?.id).toBe("terminal");
-    });
-
-    it("returns definition for web_fetch", () => {
-      const def = getToolDefinition("web_fetch");
-      expect(def).toBeDefined();
-      expect(def?.id).toBe("fetch");
-    });
-
-    it("returns undefined for unknown tool", () => {
-      expect(getToolDefinition("unknown_tool_xyz")).toBeUndefined();
-    });
+  it("maps exec, native/fallback search, fetch, and guided helpers", () => {
+    expect(getToolDefinition("exec")?.id).toBe("exec");
+    expect(getToolDefinition("web_search")?.id).toBe("web-search");
+    expect(getToolDefinition("google_search")?.id).toBe("web-search");
+    expect(getToolDefinition("web_search_20250305")?.id).toBe("web-search");
+    expect(getToolDefinition("web_fetch")?.id).toBe("fetch");
+    expect(getToolDefinition("read_file")?.id).toBe("read-file");
+    expect(getToolDefinition("write_file")?.id).toBe("write-file");
+    expect(getToolDefinition("search_transcript")?.id).toBe("search-transcript");
+    expect(getToolDefinition("unknown_tool_xyz")).toBeUndefined();
   });
 
-  describe("getToolDisplay", () => {
-    it("returns Display component for known tool", () => {
-      const Display = getToolDisplay("web_search");
-      expect(Display).toBeDefined();
-      expect(typeof Display).toBe("function");
-    });
-
-    it("returns undefined for unknown tool", () => {
-      expect(getToolDisplay("unknown_tool_xyz")).toBeUndefined();
-    });
-  });
-
-  describe("getGeneralToolSet", () => {
-    it("returns local tool set", () => {
-      const toolSet = getGeneralToolSet();
-      expect(toolSet).toBeDefined();
-      expect(typeof toolSet).toBe("object");
-      expect(toolSet.web_search).toBeDefined();
-      expect(toolSet.web_fetch).toBeDefined();
-      expect(toolSet.run_terminal).toBeDefined();
-      expect(toolSet.apply_file_patch).toBeDefined();
-      expect(toolSet.browser_control).toBeDefined();
-      expect(toolSet.memory).toBeDefined();
-    });
-
-    it("does not include provider-native google_search", () => {
-      const toolSet = getGeneralToolSet();
-      expect(toolSet.google_search).toBeUndefined();
-    });
+  it("returns Display component for known tool names", () => {
+    expect(typeof getToolDisplay("exec")).toBe("function");
+    expect(typeof getToolDisplay("web_search")).toBe("function");
+    expect(getToolDisplay("unknown_tool_xyz")).toBeUndefined();
   });
 });

@@ -24,23 +24,22 @@ import {
   type AttachmentData,
 } from "@/components/ai-elements/attachments";
 import { useAppStore } from "@/stores/useAppStore";
+import { useAuthStore } from "@/stores/useAuthStore";
 import { useChatActionsStore } from "@/stores/useChatActionsStore";
-import { providerFactory } from "@/ai-providers/provider-factory";
 import Notify from "@/components/Notify";
 
 type PromptInputProps = {
-  value: any;
+  value: string;
   onChange: ChangeEventHandler<HTMLTextAreaElement>;
   onSubmit?: FormEventHandler<HTMLFormElement>;
   placeholder?: string;
   attachments?: ChatAttachment[];
   onAddFiles?: (files: File[]) => void;
   onRemoveAttachment?: (attachmentId: string) => void;
-  /** Optional workspace path for terminal; show folder selector when onSelectWorkspaceFolder is provided. */
   terminalWorkspacePath?: string;
   onSelectWorkspaceFolder?: () => void;
   centered?: boolean;
-  /** When true, show stop button instead of submit; requires onStop. */
+  /** When true, input acts as mid-flight steer while Stop remains one click away. */
   isLoading?: boolean;
   onStop?: () => void;
 };
@@ -62,12 +61,12 @@ const PromptInput = ({
   onStop,
 }: PromptInputProps) => {
   const { settings } = useAppStore();
+  const availableModels = useAuthStore((s) => s.availableModels);
   const navigate = useNavigate();
   const inputHighlighted = useChatActionsStore((s) => s.inputHighlighted);
   const clearInputHighlight = useChatActionsStore((s) => s.clearInputHighlight);
   const borderRef = useRef<HTMLDivElement>(null);
 
-  // Auto-clear highlight after animation completes
   useEffect(() => {
     if (!inputHighlighted) return;
     const el = borderRef.current;
@@ -84,18 +83,18 @@ const PromptInput = ({
     () => settings?.enabledModels ?? {},
     [settings?.enabledModels],
   );
-  const providers = useMemo(() => providerFactory.listProviders(), []);
-  const enabledCount = useMemo(
-    () =>
-      providers.reduce(
-        (sum, p) => sum + (enabledModels[p.id]?.length ?? 0),
-        0,
-      ),
-    [enabledModels, providers],
-  );
-  const hasSelectedModel = Boolean(settings?.activeModel);
+  const enabledCount = useMemo(() => {
+    const manualCount = Object.values(enabledModels).reduce(
+      (sum, list) => sum + (list?.length ?? 0),
+      0,
+    );
+    return Math.max(manualCount, availableModels.length);
+  }, [availableModels.length, enabledModels]);
 
+  const hasSelectedModel = Boolean(settings?.activeModel);
   const hasAttachments = (attachments?.length ?? 0) > 0;
+  const hasText = value.trim().length > 0;
+
   const attachmentItems = useMemo<AttachmentData[]>(
     () =>
       (attachments ?? []).map((attachment) => ({
@@ -111,7 +110,7 @@ const PromptInput = ({
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if ((value.trim() || hasAttachments) && onSubmit) {
+      if ((hasText || (!isLoading && hasAttachments)) && onSubmit) {
         const form = (e.target as HTMLTextAreaElement).closest("form");
         if (form) form.requestSubmit();
       }
@@ -126,13 +125,19 @@ const PromptInput = ({
   };
 
   const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {
+    // Mid-flight steering skips model setup checks because a run is already live
+    if (isLoading) {
+      onSubmit?.(event);
+      return;
+    }
+
     if (enabledCount === 0) {
       event.preventDefault();
       toast(
         (t) => (
           <Notify>
             <div className="ml-3 mr-6 base2 md:mx-0 md:my-2">
-              Add API keys and enable models in Settings to start chatting.
+              Connect ChatGPT, a local model, or an API key in Settings to start.
             </div>
             <Button
               size="sm"
@@ -183,13 +188,13 @@ const PromptInput = ({
     >
       <form onSubmit={handleSubmit}>
         <div
-            ref={borderRef}
-            className={`relative z-2 border-2 rounded-2xl transition-colors ${
-              inputHighlighted
-                ? "animate-prompt-highlight border-primary-1"
-                : "border-n-3 dark:border-n-5"
-            }`}
-          >
+          ref={borderRef}
+          className={`relative z-2 border-2 rounded-2xl transition-colors ${
+            inputHighlighted
+              ? "animate-prompt-highlight border-primary-1"
+              : "border-n-3 dark:border-n-5"
+          }`}
+        >
           {hasAttachments && (
             <div className="overflow-hidden rounded-t-2xl border-b-2 border-n-3 px-4 py-3 dark:border-n-5">
               <Attachments className="w-full" variant="list">
@@ -211,7 +216,11 @@ const PromptInput = ({
               </Attachments>
             </div>
           )}
-          <div className="relative flex items-center min-h-[3.5rem] px-5 pr-14 text-0">
+          <div
+            className={`relative flex items-center min-h-[3.5rem] px-5 text-0 ${
+              isLoading && hasText ? "pr-28" : "pr-14"
+            }`}
+          >
             <TextareaAutosize
               className="w-full py-3 bg-transparent body2 text-n-7 outline-none resize-none placeholder:text-n-4/75 dark:text-n-1 dark:placeholder:text-n-4"
               maxRows={5}
@@ -220,27 +229,43 @@ const PromptInput = ({
               onChange={onChange}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder={placeholder || "Ask Qurt anything"}
+              placeholder={
+                placeholder || (isLoading ? "Steer Qurt..." : "Ask Qurt anything")
+              }
             />
-            {(value !== "" || hasAttachments || isLoading) && (
-              isLoading && onStop ? (
+            <div className="absolute right-3 bottom-2 flex items-center gap-2">
+              {isLoading && hasText && (
                 <button
-                  className="group absolute right-3 bottom-2 w-10 h-10 bg-primary-1 rounded-xl transition-colors hover:bg-primary-1/90"
+                  className="group w-10 h-10 bg-primary-1 rounded-xl transition-colors hover:bg-primary-1/90"
+                  type="submit"
+                  title="Steer Qurt"
+                  aria-label="Steer Qurt"
+                >
+                  <Icon className="stroke-n-1" name="arrow-up" />
+                </button>
+              )}
+              {isLoading && onStop ? (
+                <button
+                  className="group w-10 h-10 bg-n-7 dark:bg-n-5 rounded-xl transition-colors hover:bg-n-6"
                   type="button"
                   onClick={onStop}
                   title="Stop"
+                  aria-label="Stop"
                 >
                   <Icon className="stroke-n-1" name="stop" />
                 </button>
               ) : (
-                <button
-                  className="group absolute right-3 bottom-2 w-10 h-10 bg-primary-1 rounded-xl transition-colors hover:bg-primary-1/90"
-                  type="submit"
-                >
-                  <Icon className="stroke-n-1" name="arrow-up" />
-                </button>
-              )
-            )}
+                (hasText || hasAttachments) && (
+                  <button
+                    className="group w-10 h-10 bg-primary-1 rounded-xl transition-colors hover:bg-primary-1/90"
+                    type="submit"
+                    aria-label="Send"
+                  >
+                    <Icon className="stroke-n-1" name="arrow-up" />
+                  </button>
+                )
+              )}
+            </div>
           </div>
           <div className="relative flex flex-wrap items-center gap-2 px-3 pb-2.5">
             <AddFile onSelectFiles={onAddFiles} />
@@ -251,12 +276,18 @@ const PromptInput = ({
                 variant="ghost"
                 onClick={onSelectWorkspaceFolder}
                 className="h-9 py-1 px-2 hover:text-n-7 dark:text-n-4 dark:hover:text-n-1 truncate max-w-[12rem]"
-                title={terminalWorkspacePath || "Select workspace folder for terminal"}
+                title={
+                  terminalWorkspacePath || "Select workspace folder for agent"
+                }
               >
                 {terminalWorkspacePath ? (
-                  <span className="truncate flex items-center gap-1.5" title={terminalWorkspacePath}>
+                  <span
+                    className="truncate flex items-center gap-1.5"
+                    title={terminalWorkspacePath}
+                  >
                     <Icon className="size-4 shrink-0" name="folder" />
-                    {terminalWorkspacePath.split(/[/\\]/).pop() || terminalWorkspacePath}
+                    {terminalWorkspacePath.split(/[/\\]/).pop() ||
+                      terminalWorkspacePath}
                   </span>
                 ) : (
                   <>

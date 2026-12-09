@@ -9,69 +9,63 @@ import {
   type MemoryCommandInput,
 } from "../services/memoryStore";
 import { IPC_CHANNELS } from "../../shared/ipc/channels";
+import { DEFAULT_SOFT_LIMIT } from "../../shared/engine/types";
 
 export function registerAppIpc(): void {
   const store = getStore();
   const fileStore = new ElectronFileStore(store);
 
-  ipcMain.handle("get-settings", () => {
+  ipcMain.handle(IPC_CHANNELS.GET_SETTINGS, () => {
     return store.get("settings", {
       providers: {},
       activeModel: "",
+      activeProviderId: "",
+      activeEndpointId: "",
       hasSeenOnboarding: false,
       theme: "dark",
       browserAllowedHosts: [],
       terminalShell: "",
-      activeSearchProvider: "duckduckgo-browser",
+      harnessMode: "auto",
+      softLimit: DEFAULT_SOFT_LIMIT,
     });
   });
 
-  ipcMain.handle("save-settings", (_event, settings: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.SAVE_SETTINGS, (_event, settings: unknown) => {
     store.set("settings", settings);
     return true;
   });
 
-  ipcMain.handle("get-api-key", (_event, provider: string) => {
-    const keys = store.get("apiKeys", {}) as Record<string, string>;
-    return keys[provider] || "";
-  });
+  ipcMain.handle(
+    IPC_CHANNELS.SAVE_ATTACHMENT,
+    (_event, input: SaveAttachmentInput) => {
+      return fileStore.saveAttachment(input);
+    },
+  );
 
-  ipcMain.handle("save-api-key", (_event, provider: string, key: string) => {
-    const keys = store.get("apiKeys", {}) as Record<string, string>;
-    keys[provider] = key;
-    store.set("apiKeys", keys);
-    return true;
-  });
-
-  ipcMain.handle("get-all-api-keys", () => {
-    return store.get("apiKeys", {});
-  });
-
-  ipcMain.handle("save-attachment", (_event, input: SaveAttachmentInput) => {
-    return fileStore.saveAttachment(input);
-  });
-
-  ipcMain.handle("read-attachment", (_event, attachmentId: string) => {
+  ipcMain.handle(IPC_CHANNELS.READ_ATTACHMENT, (_event, attachmentId: string) => {
     return fileStore.readAttachment(attachmentId);
   });
 
-  ipcMain.handle("open-attachment", (_event, attachmentId: string) => {
+  ipcMain.handle(IPC_CHANNELS.OPEN_ATTACHMENT, (_event, attachmentId: string) => {
     return fileStore.openAttachment(attachmentId);
   });
 
-  ipcMain.handle("delete-attachment", (_event, attachmentId: string) => {
-    return fileStore.deleteAttachment(attachmentId);
-  });
+  ipcMain.handle(
+    IPC_CHANNELS.DELETE_ATTACHMENT,
+    (_event, attachmentId: string) => {
+      return fileStore.deleteAttachment(attachmentId);
+    },
+  );
 
   ipcMain.handle(IPC_CHANNELS.MEMORY_READ_CORE, () => readCoreMemory());
 
   ipcMain.handle(
     IPC_CHANNELS.MEMORY_APPEND_CONVERSATION,
-    (_event, entry: ConversationEntry) => appendConversation(entry)
+    (_event, entry: ConversationEntry) => appendConversation(entry),
   );
 
   ipcMain.handle(
     IPC_CHANNELS.MEMORY_RUN_COMMAND,
-    (_event, input: MemoryCommandInput) => runMemoryCommand(input)
+    (_event, input: MemoryCommandInput) => runMemoryCommand(input),
   );
 }

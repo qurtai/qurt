@@ -1,7 +1,6 @@
 import { ChainOfThoughtStep } from "@/components/ai-elements/chain-of-thought";
 import { streamdownPlugins } from "@/components/ai-elements/message";
 import { Streamdown } from "streamdown";
-import { TruncatedOutput } from "@/utils/truncated-output";
 import { ToolOutput } from "@/components/ai-elements/tool";
 import { getToolPartName, getToolStepStatus } from "../utils/messageParts";
 import { ToolApprovalRequest } from "./ToolApprovalRequest";
@@ -9,7 +8,6 @@ import type { ToolDefinition, ToolDisplayProps } from "@/tools";
 import type { UIMessage } from "ai";
 import { BrainIcon } from "lucide-react";
 import type { ComponentType } from "react";
-import { useAppStore } from "@/stores/useAppStore";
 
 type ToolStepItemProps = {
   part: UIMessage["parts"][number];
@@ -21,8 +19,6 @@ type ToolStepItemProps = {
 
 export function ToolStepItem({
   part,
-  messageId,
-  partIndex,
   toolDef,
   ToolDisplay: ToolDisplayComponent,
 }: ToolStepItemProps) {
@@ -50,61 +46,50 @@ export function ToolStepItem({
   if (!toolDef) {
     return null;
   }
-  const def = toolDef;
   const input = "input" in part ? part.input : {};
   const output = "output" in part ? part.output : undefined;
   const errorText = "errorText" in part ? part.errorText : undefined;
-  const { settings, updateSettings } = useAppStore();
-  const toolContext = {
-    searchProviderId: settings?.activeSearchProvider as string | undefined,
-    hideDuckDuckGoBrowserSearchHint: settings?.hideDuckDuckGoBrowserSearchHint as boolean | undefined,
-    updateSettings,
-    settings,
-  };
   const needsApproval =
     "state" in part &&
     part.state === "approval-requested" &&
     part.approval;
 
-  const showToolApproval = !!(needsApproval && part.approval);
+  const showToolApproval = Boolean(needsApproval && part.approval);
 
   return (
     <ChainOfThoughtStep
-      icon={def?.stepIcon}
-      label={def?.getStepLabel?.(input, toolContext) ?? toolName.replace(/_/g, " ")}
+      icon={toolDef.stepIcon}
+      label={toolDef.getStepLabel?.(input) ?? toolName.replace(/_/g, " ")}
       status={getToolStepStatus(part)}
       defaultOpen={showToolApproval}
     >
-      {showToolApproval ? (
+      {showToolApproval && "approval" in part && part.approval ? (
         <ToolApprovalRequest
           approvalId={part.approval.id}
           toolName={toolName}
           input={input}
           preview={
-            def?.getConfirmationPreview?.(input) ?? (
+            toolDef.getConfirmationPreview?.(input) ?? (
               <span className="text-sm">Allow this action?</span>
             )
           }
         />
       ) : output !== undefined || errorText ? (
-        (() => {
-          if (ToolDisplayComponent) {
-            return (
-              <ToolDisplayComponent
-                toolName={toolName}
-                input={input}
-                output={output}
-                errorText={errorText}
-              />
-            );
-          }
-          return <ToolOutput output={output} errorText={errorText} />;
-        })()
+        ToolDisplayComponent ? (
+          <ToolDisplayComponent
+            toolName={toolName}
+            input={input}
+            output={output}
+            errorText={errorText}
+          />
+        ) : (
+          <ToolOutput output={output} errorText={errorText} />
+        )
       ) : (
         <div className="text-xs text-muted-foreground">
           {"state" in part && part.state === "approval-responded"
             ? "Approval recorded. Continuing..."
-            : "Executing..."}
+            : "Running..."}
         </div>
       )}
     </ChainOfThoughtStep>

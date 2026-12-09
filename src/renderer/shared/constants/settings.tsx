@@ -5,11 +5,6 @@ export const settings = [
     icon: "settings",
   },
   {
-    id: "search-providers",
-    title: "Search Providers",
-    icon: "search",
-  },
-  {
     id: "appearance",
     title: "Appearance",
     icon: "sun",
@@ -24,9 +19,4 @@ export const settings = [
     title: "Help",
     icon: "refresh",
   },
-  // {
-  //   id: "chat-export",
-  //   title: "Chat export",
-  //   icon: "download-fill",
-  // },
 ];

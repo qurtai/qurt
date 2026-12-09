@@ -1,6 +1,5 @@
 import { FileTextIcon } from "lucide-react";
 import type { ToolDefinition } from "../types";
-import { getReadFileToolSet } from "./action";
 import { ReadFileToolDisplay } from "./display";
 
 function getStepLabel(input: unknown): string {
@@ -16,11 +15,9 @@ function getStepLabel(input: unknown): string {
 
 export const readFileTool: ToolDefinition = {
   id: "read-file",
-  description:
-    "Read a file from the workspace. Supports text, PDF, DOCX, and RTF. Workspace-bounded; large files truncated.",
+  description: "Read a file inside the workspace.",
   displayToolIds: ["read_file"],
-  getToolSet: getReadFileToolSet,
   stepIcon: FileTextIcon,
-  getStepLabel: (input) => getStepLabel(input),
+  getStepLabel,
   Display: ReadFileToolDisplay,
 };
