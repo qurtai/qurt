@@ -354,6 +354,10 @@ describe("Qurt Engine Offline Harness Evals (Phase 1)", () => {
     const eventBus = new AgentEventBus({ broadcastToElectron: false });
     const targetFile = path.join(workspaceDir, "important.txt");
     fs.writeFileSync(targetFile, "precious-data", "utf8");
+    const gatedDeleteCommand =
+      process.platform === "win32"
+        ? "Remove-Item -Recurse -Force important.txt"
+        : "rm -rf important.txt";
 
     const approvalsTriggered: string[] = [];
     const resultsSeen: Array<{ ok?: boolean; denied?: boolean }> = [];
@@ -374,7 +378,7 @@ describe("Qurt Engine Offline Harness Evals (Phase 1)", () => {
       if (turn === 1) {
         // Attempt destructive command that should be rejected by user
         const res = await execTool.execute({
-          command: "Remove-Item -Recurse -Force important.txt",
+          command: gatedDeleteCommand,
         });
         resultsSeen.push(res);
         return {
@@ -389,7 +393,7 @@ describe("Qurt Engine Offline Harness Evals (Phase 1)", () => {
       if (turn === 2) {
         // Attempt gated command that user approves
         const res = await execTool.execute({
-          command: "Remove-Item -Recurse -Force important.txt",
+          command: gatedDeleteCommand,
         });
         resultsSeen.push(res);
         return {
