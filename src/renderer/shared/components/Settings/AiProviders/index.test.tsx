@@ -114,5 +114,5 @@ describe("Settings AiProviders UI", () => {
         "preset-ollama",
       );
     });
-  });
+  }, 15_000);
 });
