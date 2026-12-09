@@ -5,7 +5,7 @@ import {
   type ChatSession,
   type ChatStore,
 } from "../stores/chat-store";
-import { QURT_ATTACHMENT_PREFIX } from "./qurt-chat-transport";
+import { QURT_ATTACHMENT_PREFIX } from "@/shared/attachments";
 import { filterMessagesByKnownTools } from "@/features/chat/utils/messageParts";
 import type { UIMessage } from "ai";
 import {

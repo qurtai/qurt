@@ -1,9 +1,11 @@
+import type { AuthBridgeApi } from "./api/auth.api";
+import type { EngineBridgeApi } from "./api/engine.api";
+
 export interface QurtApi {
   getSettings: () => Promise<unknown>;
   saveSettings: (settings: unknown) => Promise<boolean>;
-  getApiKey: (provider: string) => Promise<string>;
-  saveApiKey: (provider: string, key: string) => Promise<boolean>;
-  getAllApiKeys: () => Promise<Record<string, string>>;
+  auth: AuthBridgeApi;
+  engine: EngineBridgeApi;
   saveAttachment: (input: {
     name: string;
     mediaType?: string;
@@ -63,6 +65,11 @@ export interface QurtApi {
   browserGetStatus: () => Promise<{
     activeChatId: string | null;
     hasWindow: boolean;
+  }>;
+  fetchUrl: (input: { url: string }) => Promise<{
+    content: string;
+    url: string;
+    truncated?: boolean;
   }>;
   checkForUpdates: () => Promise<{ ok: true } | { ok: false; reason: string }>;
   applyUpdate: () => Promise<void>;

@@ -4,26 +4,21 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
-import { useChat } from "@ai-sdk/react";
-import {
-  lastAssistantMessageIsCompleteWithApprovalResponses,
-  type UIMessage,
-  ToolUIPart,
-} from "ai";
 import { useAppStore } from "@/stores/useAppStore";
-import { useToolApprovalStore } from "@/stores/useToolApprovalStore";
+import { useAuthStore } from "@/stores/useAuthStore";
+import {
+  isRunStatusActive,
+  runStateToMessages,
+  useEngineStore,
+} from "@/stores/useEngineStore";
 import { useChatActionsStore } from "@/stores/useChatActionsStore";
 import { getTextFromParts } from "@/lib/chat/messageParts";
-import { createAgent } from "@/services/ai-service";
-import { providerFactory } from "@/ai-providers/provider-factory";
-import {
-  QurtChatTransport,
-  QURT_ATTACHMENT_PREFIX,
-} from "@/services/qurt-chat-transport";
+import { findStaticModelEntry } from "@/shared/auth/catalog";
+import type { ProviderId } from "@/shared/auth/types";
 import type { ChatAttachment } from "@/types/chat-attachment";
+import type { UIMessage } from "ai";
 import type { QurtUIMessage } from "@/types/ui-message";
 import log from "@/logger";
 
@@ -31,190 +26,114 @@ interface UseQurtChatOptions {
   chatId?: string;
   initialMessages?: QurtUIMessage[];
   onMessagesChange?: (messages: QurtUIMessage[], sourceChatId?: string) => void;
-  /** Per-chat workspace root for terminal and file-patch tools; required in agent mode. */
   workspaceRoot?: string;
-}
-
-function isToolApprovalRequested(part: UIMessage["parts"][number]): boolean {
-  if (!(part.type === "dynamic-tool" || part.type.startsWith("tool-"))) {
-    return false;
-  }
-  return "state" in part && part.state === "approval-requested";
-}
-
-function getPendingToolApproval(messages: UIMessage[]): ToolUIPart | null {
-  const lastAssistantMessage = [...messages]
-    .reverse()
-    .find((message) => message.role === "assistant");
-  if (!lastAssistantMessage) {
-    return null;
-  }
-  return lastAssistantMessage.parts.find(isToolApprovalRequested) as ToolUIPart;
 }
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-
     reader.onload = () => {
       const result = typeof reader.result === "string" ? reader.result : "";
       const commaIndex = result.indexOf(",");
       resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
     };
-
     reader.onerror = () => {
       reject(new Error(`Failed to read "${file.name}".`));
     };
-
     reader.readAsDataURL(file);
   });
-}
-
-function attachmentsToFileParts(attachments: ChatAttachment[]) {
-  return attachments.map((a) => ({
-    type: "file" as const,
-    mediaType: a.mediaType,
-    filename: a.name,
-    url: `${QURT_ATTACHMENT_PREFIX}${a.id}`,
-  }));
-}
-
-async function appendNewTurnsToMemory(
-  messages: UIMessage[],
-  lastLoggedRef: { current: number },
-): Promise<void> {
-  if (typeof window === "undefined" || !window.qurt?.appendConversation) {
-    return;
-  }
-  const from = lastLoggedRef.current;
-  const to = messages.length;
-  if (from >= to) return;
-
-  const timestamp = new Date().toISOString();
-  for (let i = from; i < to; i++) {
-    const msg = messages[i];
-    if (!msg || (msg.role !== "user" && msg.role !== "assistant")) continue;
-    const content = getTextFromParts(msg.parts).trim();
-    if (!content) continue;
-    try {
-      await window.qurt.appendConversation({
-        role: msg.role,
-        content,
-        timestamp,
-      });
-    } catch (err) {
-      log.warn("Memory: append failed", err);
-    }
-  }
-  lastLoggedRef.current = to;
 }
 
 export function useQurtChat({
   chatId,
   initialMessages = [],
-  onMessagesChange,
   workspaceRoot,
 }: UseQurtChatOptions = {}) {
   const { settings } = useAppStore();
+  const availableModels = useAuthStore((s) => s.availableModels);
+  const activeRun = useEngineStore((s) =>
+    chatId ? s.runsByChatId[chatId] : undefined,
+  );
+  const hydrateChatRun = useEngineStore((s) => s.hydrateChatRun);
+  const startRun = useEngineStore((s) => s.startRun);
+  const steerRun = useEngineStore((s) => s.steerRun);
+  const abortRun = useEngineStore((s) => s.abortRun);
+  const resolveApprovalStore = useEngineStore((s) => s.resolveApproval);
+  const resolveCheckpointStore = useEngineStore((s) => s.resolveCheckpoint);
+  const clearRunError = useEngineStore((s) => s.clearRunError);
+
   const [input, setInput] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>(
     [],
   );
-  const [attachmentError, setAttachmentError] = useState<Error | undefined>(
-    undefined,
-  );
+  const [localError, setLocalError] = useState<Error | undefined>(undefined);
   const [wasStoppedByUser, setWasStoppedByUser] = useState(false);
-  const inFlightChatIdRef = useRef<string | undefined>(chatId);
-  const workspaceRootRef = useRef(workspaceRoot);
-  const chatIdRef = useRef(chatId);
-  const lastLoggedMessageCountRef = useRef(0);
-  workspaceRootRef.current = workspaceRoot;
-  chatIdRef.current = chatId;
 
-  const ready = typeof window !== "undefined" && !!window.qurt;
+  const ready = typeof window !== "undefined" && Boolean(window.qurt?.engine);
   const model = settings?.activeModel ?? "";
-  const provider = useMemo(
-    () => providerFactory.getProviderIdForModel(model) ?? "openai",
-    [model],
-  );
 
-  const transport = useMemo(
-    () =>
-      new QurtChatTransport({
-        getAgent: async () => {
-          const modelProvider = providerFactory.getProviderIdForModel(model);
-          if (!modelProvider) {
-            throw new Error(
-              `Model "${model}" is unavailable. Please choose a model in Settings.`,
-            );
-          }
+  const resolvedModelMeta = useMemo(() => {
+    const preferredProvider = settings?.activeProviderId || undefined;
+    const preferredEndpoint = settings?.activeEndpointId || undefined;
 
-          const apiKey = await window.qurt!.getApiKey(modelProvider);
-          return createAgent({
-            model,
-            apiKey,
-            toolConfig: {
-              workspaceRoot: workspaceRootRef.current,
-              browserChatId: chatIdRef.current ?? undefined,
-              searchProviderId: settings?.activeSearchProvider ?? "duckduckgo-browser",
-            },
-          });
-        },
-        sendReasoning: true,
-        resolveAttachment: (id) => window.qurt!.readAttachment(id),
-      }),
-    [model, settings?.activeSearchProvider],
-  );
+    const fromAvailable = availableModels.find(
+      (entry) =>
+        entry.modelId === model &&
+        (!preferredProvider || entry.providerId === preferredProvider) &&
+        (!preferredEndpoint || entry.endpointId === preferredEndpoint),
+    );
+    if (fromAvailable) return fromAvailable;
 
-  const {
-    messages: rawMessages,
-    sendMessage,
-    status,
-    stop,
-    error,
-    setMessages: rawSetMessages,
-    addToolApprovalResponse,
-    clearError,
-  } = useChat({
-    id: chatId,
-    messages: initialMessages,
-    transport,
-    sendAutomaticallyWhen: (options) => lastAssistantMessageIsCompleteWithApprovalResponses(options),
-    onFinish: ({ messages: finishedMessages }) => {
-      onMessagesChange?.(finishedMessages as QurtUIMessage[], inFlightChatIdRef.current);
-      void appendNewTurnsToMemory(
-        finishedMessages,
-        lastLoggedMessageCountRef,
+    if (preferredProvider && model) {
+      const staticMatch = findStaticModelEntry(
+        model,
+        preferredProvider as ProviderId,
       );
-    },
-  });
+      if (staticMatch) return staticMatch;
+    }
 
-  const messages = rawMessages as QurtUIMessage[];
-  const setMessages = rawSetMessages as (messages: QurtUIMessage[]) => void;
+    return findStaticModelEntry(model);
+  }, [
+    availableModels,
+    model,
+    settings?.activeEndpointId,
+    settings?.activeProviderId,
+  ]);
 
-  const isLoading = status === "streaming" || status === "submitted";
-  const displayError = error ?? attachmentError;
+  const provider: ProviderId =
+    (settings?.activeProviderId as ProviderId | undefined) ||
+    resolvedModelMeta?.providerId ||
+    "openai";
 
-  // Register addToolApprovalResponse so the approval store can call it directly
-  useEffect(() => {
-    const { registerAddApprovalResponse } = useToolApprovalStore.getState();
-    registerAddApprovalResponse(addToolApprovalResponse);
-    return () => registerAddApprovalResponse(null);
-  }, [addToolApprovalResponse]);
-
+  // Hydrate any live main-process run whenever switching to a chat
   useEffect(() => {
     setWasStoppedByUser(false);
-    lastLoggedMessageCountRef.current = 0;
-  }, [chatId]);
+    setLocalError(undefined);
+    if (chatId) {
+      void hydrateChatRun(chatId);
+    }
+  }, [chatId, hydrateChatRun]);
 
-  useEffect(() => {
-    lastLoggedMessageCountRef.current = initialMessages.length;
-  }, [chatId, initialMessages.length]);
+  // Combine persisted Dexie messages with the live in-flight run messages
+  const messages = useMemo<QurtUIMessage[]>(() => {
+    if (!activeRun) return initialMessages;
+    const existingIds = new Set(initialMessages.map((m) => m.id));
+    const liveMsgs = runStateToMessages(activeRun).filter(
+      (m) => !existingIds.has(m.id),
+    );
+    if (liveMsgs.length === 0) return initialMessages;
+    return [...initialMessages, ...liveMsgs];
+  }, [activeRun, initialMessages]);
 
-  const stopWithTracking = useCallback(() => {
+  const isLoading = isRunStatusActive(activeRun?.status);
+  const runError = activeRun?.error ? new Error(activeRun.error) : undefined;
+  const displayError = localError ?? runError;
+
+  const stop = useCallback(() => {
+    if (!chatId) return;
     setWasStoppedByUser(true);
-    stop();
-  }, [stop]);
+    void abortRun(chatId);
+  }, [abortRun, chatId]);
 
   const handleInputChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     setInput(event.target.value);
@@ -222,12 +141,9 @@ export function useQurtChat({
 
   const addAttachments = useCallback(
     async (files: File[]) => {
-      if (!ready || files.length === 0) {
-        return;
-      }
+      if (!ready || files.length === 0) return;
 
       const nextAttachments: ChatAttachment[] = [];
-
       try {
         for (const file of files) {
           const dataBase64 = await fileToBase64(file);
@@ -243,12 +159,11 @@ export function useQurtChat({
         for (const attachment of nextAttachments) {
           try {
             await window.qurt.deleteAttachment(attachment.id);
-          } catch (cleanupErr) {
-            log.warn("Attachments: cleanup failed", cleanupErr);
+          } catch {
+            // ignore cleanup failure
           }
         }
-
-        setAttachmentError(
+        setLocalError(
           err instanceof Error
             ? err
             : new Error("Failed to attach one or more files."),
@@ -257,7 +172,7 @@ export function useQurtChat({
       }
 
       setPendingAttachments((current) => [...current, ...nextAttachments]);
-      setAttachmentError(undefined);
+      setLocalError(undefined);
     },
     [ready],
   );
@@ -266,7 +181,6 @@ export function useQurtChat({
     setPendingAttachments((current) =>
       current.filter((attachment) => attachment.id !== attachmentId),
     );
-
     try {
       await window.qurt.deleteAttachment(attachmentId);
     } catch (err) {
@@ -280,52 +194,90 @@ export function useQurtChat({
       attachments: ChatAttachment[] = [],
     ): Promise<boolean> => {
       const prompt = rawPrompt.trim();
-      if ((!prompt && attachments.length === 0) || !ready) {
+      if ((!prompt && attachments.length === 0) || !ready || !chatId) {
         return false;
       }
 
-      const fileParts = attachmentsToFileParts(attachments);
-      const hasContent = prompt || fileParts.length > 0;
-      if (!hasContent) {
-        return false;
+      setLocalError(undefined);
+
+      // Mid-flight steering while a run is active
+      if (isLoading) {
+        if (!prompt) return false;
+        const ok = await steerRun(chatId, prompt);
+        return ok;
       }
 
-      inFlightChatIdRef.current = chatId;
+      if (!model.trim()) {
+        setLocalError(new Error("Choose a model in Settings to get started."));
+        return false;
+      }
 
       setWasStoppedByUser(false);
+      clearRunError(chatId);
+
+      // Fire-and-forget workspace checkpoint when folder is attached
+      const ws = workspaceRoot?.trim();
+      if (ws) {
+        window.qurt?.createCheckpoint?.({ workspaceRoot: ws }).catch(() => {});
+      }
+
+      const priorMessages = initialMessages
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m) => ({
+          role: m.role as "user" | "assistant",
+          text: getTextFromParts(m.parts).trim(),
+        }))
+        .filter((m) => m.text.length > 0)
+        .slice(-8);
+
       try {
-        const pendingToolApproval = getPendingToolApproval(messages);
-        if (pendingToolApproval) {
-          log.info("Pending tool approval found, rejecting it");
-          await addToolApprovalResponse({
-            id: pendingToolApproval.toolCallId,
-            approved: false,
-            reason: "Ignored by user: user submitted a new prompt while tool approvals were pending.",
-          });
-        }
-
-        // Create a baseline checkpoint after the user message is posted.
-        // Fire-and-forget — don't block the UI on backup I/O.
-        const ws = workspaceRootRef.current?.trim();
-        if (ws) {
-          window.qurt?.createCheckpoint?.({ workspaceRoot: ws })
-            .catch(() => { /* checkpoint is best-effort */ });
-        }
-        
-        log.info("Chat: sending message", chatId);
-        await sendMessage({
-          text: prompt,
-          files: fileParts,
-          metadata: { createdAt: new Date().toISOString() },
+        await startRun({
+          chatId,
+          prompt,
+          attachments: attachments.map((a) => ({
+            id: a.id,
+            name: a.name,
+            mediaType: a.mediaType,
+          })),
+          workspaceRoot: ws || undefined,
+          modelId: model,
+          providerId: provider,
+          endpointId:
+            provider === "local"
+              ? settings?.activeEndpointId || resolvedModelMeta?.endpointId
+              : undefined,
+          harnessMode:
+            settings?.harnessMode && settings.harnessMode !== "auto"
+              ? settings.harnessMode
+              : undefined,
+          softLimit: settings?.softLimit,
+          priorMessages,
         });
-
         return true;
       } catch (err) {
-        log.error("Chat: send failed", err);
+        log.error("Engine: startRun failed", err);
+        setLocalError(
+          err instanceof Error ? err : new Error("Could not start run."),
+        );
         return false;
       }
     },
-    [chatId, ready, sendMessage],
+    [
+      chatId,
+      clearRunError,
+      initialMessages,
+      isLoading,
+      model,
+      provider,
+      ready,
+      resolvedModelMeta?.endpointId,
+      settings?.activeEndpointId,
+      settings?.harnessMode,
+      settings?.softLimit,
+      startRun,
+      steerRun,
+      workspaceRoot,
+    ],
   );
 
   const handleSubmit = useCallback(
@@ -338,13 +290,11 @@ export function useQurtChat({
         return;
       }
 
-      // Clear immediately so the input is empty as soon as the message is posted
       setInput("");
       setPendingAttachments([]);
 
-      const hasSubmitted = await submitPrompt(prompt, attachments);
-      if (!hasSubmitted) {
-        // Restore input on failure so the user can retry
+      const ok = await submitPrompt(prompt, attachments);
+      if (!ok) {
         setInput(prompt);
         setPendingAttachments(attachments);
       }
@@ -356,13 +306,36 @@ export function useQurtChat({
     setInput(value);
   }, []);
 
-  // Register setMessages/setInputValue so other hooks can mutate chat state without prop drilling
+  const setMessages = useCallback((_msgs: UIMessage[]) => {
+    // Persisted messages are owned by useActiveChatStore + live engine store
+  }, []);
+
   useEffect(() => {
     const { register, unregister } = useChatActionsStore.getState();
-    // The store uses the untyped UIMessage[] interface; cast at the boundary.
-    register({ setMessages: (msgs) => rawSetMessages(msgs as QurtUIMessage[]), setInputValue });
+    register({ setMessages, setInputValue });
     return () => unregister();
-  }, [rawSetMessages, setInputValue]);
+  }, [setInputValue, setMessages]);
+
+  const resolveApproval = useCallback(
+    (approved: boolean) => {
+      if (!chatId) return;
+      void resolveApprovalStore(chatId, approved);
+    },
+    [chatId, resolveApprovalStore],
+  );
+
+  const resolveCheckpoint = useCallback(
+    (action: "continue" | "stop") => {
+      if (!chatId) return;
+      void resolveCheckpointStore(chatId, action);
+    },
+    [chatId, resolveCheckpointStore],
+  );
+
+  const clearError = useCallback(() => {
+    setLocalError(undefined);
+    if (chatId) clearRunError(chatId);
+  }, [chatId, clearRunError]);
 
   return {
     messages,
@@ -378,11 +351,16 @@ export function useQurtChat({
     ready,
     provider,
     model,
-    sendMessage,
-    stop: stopWithTracking,
-    wasStoppedByUser: wasStoppedByUser && !isLoading,
+    stop,
+    wasStoppedByUser:
+      (wasStoppedByUser || activeRun?.status === "aborted") && !isLoading,
     setMessages,
     setInputValue,
     clearError,
+    meter: activeRun?.meter ?? null,
+    pendingApproval: activeRun?.pendingApproval ?? null,
+    pendingCheckpoint: activeRun?.pendingCheckpoint ?? null,
+    resolveApproval,
+    resolveCheckpoint,
   };
 }

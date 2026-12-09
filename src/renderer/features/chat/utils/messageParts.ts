@@ -1,4 +1,4 @@
-import { QURT_ATTACHMENT_PREFIX } from "@/services/qurt-chat-transport";
+import { QURT_ATTACHMENT_PREFIX } from "@/shared/attachments";
 import {
   getTextFromParts as getTextFromPartsBase,
   getToolPartName,
@@ -21,8 +21,7 @@ export function getAttachmentIdFromUrl(url: string): string | undefined {
 }
 
 /**
- * Filter out tool parts with unknown tool names (e.g. google:memory).
- * Used before persisting so invalid model tool calls are not saved.
+ * Filter out tool parts with unknown tool names before persisting.
  */
 export function filterMessagesByKnownTools(messages: UIMessage[]): UIMessage[] {
   return messages.map((msg) => {

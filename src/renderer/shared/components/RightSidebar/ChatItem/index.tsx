@@ -6,6 +6,7 @@ import {
   formatWorkspaceBadge,
 } from "@/services/chat-service";
 import { DEFAULT_CHAT_TITLE } from "@/stores/chat-store";
+import { isRunStatusActive, useEngineStore } from "@/stores/useEngineStore";
 
 type ChatItemProps = {
     item: ChatHistoryListItem;
@@ -28,6 +29,9 @@ function getDisplayLabels(item: ChatHistoryListItem) {
 const ChatItem = ({ item, active, onToggleActive }: ChatItemProps) => {
     const { main, sub } = getDisplayLabels(item);
     const workspaceBadge = formatWorkspaceBadge(item.terminalWorkspacePath);
+    const isRunning = useEngineStore((s) =>
+        isRunStatusActive(s.runsByChatId[item.id]?.status),
+    );
     return (
         <div className="relative mt-2">
             <button
@@ -50,8 +54,15 @@ const ChatItem = ({ item, active, onToggleActive }: ChatItemProps) => {
                     }`}
                 >
                     <div className="flex items-start justify-between gap-2">
-                        <div className="base1 font-semibold dark:text-n-1 min-w-0 flex-1 truncate">
-                            {main}
+                        <div className="flex items-center gap-2 base1 font-semibold dark:text-n-1 min-w-0 flex-1">
+                            {isRunning && (
+                                <span
+                                    aria-label="Running in background"
+                                    title="Running in background"
+                                    className="h-2 w-2 shrink-0 rounded-full bg-primary-2 animate-pulse"
+                                />
+                            )}
+                            <span className="truncate">{main}</span>
                         </div>
                         <span className="caption1 text-n-4 dark:text-n-3 shrink-0">
                             {item.time}

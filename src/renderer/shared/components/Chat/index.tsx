@@ -37,6 +37,8 @@ type ChatProps = {
   maxTokens?: number;
   /** Model ID for cost calculation */
   modelId?: string;
+  /** Optional extra badge/status slot in the header (e.g. live usage meter) */
+  headerExtra?: React.ReactNode;
 };
 
 const Chat = ({
@@ -49,6 +51,7 @@ const Chat = ({
   tokenUsage,
   maxTokens,
   modelId,
+  headerExtra,
 }: ChatProps) => {
   const [favorite, setFavorite] = useState<boolean>(false);
   const hasDownloadableMessages = downloadMessages.length > 0;
@@ -98,6 +101,7 @@ const Chat = ({
           })()}
         </div>
         <div className="flex items-center ml-6 gap-3">
+          {headerExtra}
           {tokenUsage && maxTokens && (
             <Context
               usedTokens={tokenUsage.totalTokens}

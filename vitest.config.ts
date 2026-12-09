@@ -29,8 +29,6 @@ export default defineConfig({
       { find: "@/db", replacement: path.resolve(__dirname, "src/renderer/db") },
       { find: "@/shared", replacement: path.resolve(__dirname, "src/shared") },
       { find: "@/features", replacement: path.resolve(__dirname, "src/renderer/features") },
-      { find: "@/ai-providers", replacement: path.resolve(__dirname, "src/renderer/ai-providers") },
-      { find: "@/search-providers", replacement: path.resolve(__dirname, "src/renderer/search-providers") },
       { find: "@/logger", replacement: path.resolve(__dirname, "src/renderer/logger.ts") },
     ],
   },
